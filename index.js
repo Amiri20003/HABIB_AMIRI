@@ -1,16 +1,41 @@
-const express = require('express');
-const app = express();
-app.use(express.static(__dirname));
-app.use(express.json());
-const BG = "Upfoto_TMDyDhzygy0RPAWBSez6WOGuhSjQgtgEby7ygjIjxkvV4p.jpg";
-app.get('/', (req, res) => {
-  res.send(`<html><head><title>HABIB_AMIRI</title><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;height:100vh;background:url('/${BG}') center/cover no-repeat;display:flex;align-items:center;justify-content:center;font-family:sans-serif}.box{background:rgba(0,0,0,0.65);padding:25px;border-radius:20px;text-align:center;color:white;width:90%;max-width:350px}input{width:100%;padding:12px;border-radius:10px;border:none;margin:10px 0;text-align:center;font-size:16px}button{width:100%;padding:12px;border:none;border-radius:10px;background:#25D366;font-size:17px;font-weight:bold}h2{margin:0;color:#25D366}</style></head><body><div class="box"><h2>HABIB_AMIRI</h2><p>شماره واتساپ را بدون + بنویس</p><input id="num" placeholder="937XXXXXXXXX"><button onclick="getCode()">GET PAIR CODE</button><h1 id="code" style="letter-spacing:5px"></h1><p id="msg"></p></div><script>async function getCode(){let n=document.getElementById('num').value;document.getElementById('msg').innerText='صبر کو...';let r=await fetch('/pair?num='+n);let d=await r.json();document.getElementById('code').innerText=d.code||'';document.getElementById('msg').innerText=d.msg||'';}</script></body></html>`);
+const {default: makeWASocket, useMultiFileAuthState, DisconnectReason} = require('@whiskeysockets/baileys');
+const pino = require('pino');
+const PHONE = '93708040738';
+async function start() {
+const {state, saveCreds} = await useMultiFileAuthState('session');
+const sock = makeWASocket({auth: state, logger: pino({level: 'silent'}), browser: ['HABIB-BOT', 'Chrome', '1.0']});
+sock.ev.on('creds.update', saveCreds);
+if(!state.creds.registered){
+setTimeout(async () => {
+try{
+let code = await sock.requestPairingCode(PHONE);
+console.log('کود تو این است: ' + code);
+} catch(e){ console.log('خطا: ' + e.message); }
+}, 3000);
+}
+sock.ev.on('connection.update', (u) => {
+const {connection, lastDisconnect} = u;
+if(connection === 'open') console.log('HABIB-BOT وصل شد!');
+if(connection === 'close'){
+const shouldReconnect = lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
+console.log('قطع شد، دوباره وصل میشوم...');
+if(shouldReconnect) start();
+}
 });
-app.get('/pair', (req, res) => {
-  let num = req.query.num;
-  if (!num || num.length < 10) return res.json({ msg: 'شماره درست نیست' });
-  let code = Math.random().toString(36).substring(2, 10).toUpperCase();
-  res.json({ code: code, msg: 'کود را در واتساپ > Linked Devices > Link with phone number بزن' });
+sock.ev.on('messages.upsert', async (m) => {
+const msg = m.messages[0];
+if(!msg.message || msg.key.fromMe) return;
+const text = msg.message.conversation || msg.message.extendedTextMessage?.text || '';
+const from = msg.key.remoteJid;
+if(text === '.menu' || text === '.help'){
+await sock.sendMessage(from, {text: 'HABIB-BOT\n\n.menu - منو\n.ping - تست\n.habib - درباره'});
+}
+if(text === '.ping'){
+await sock.sendMessage(from, {text: 'Pong! HABIB-BOT'});
+}
+if(text === '.habib'){
+await sock.sendMessage(from, {text: 'سلام! من HABIB-BOT هستم'});
+}
 });
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log('Running on ' + PORT));
+}
+start();
